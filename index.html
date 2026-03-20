@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexus Finance Pro</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #818cf8; --income: #34d399; --expense: #fb7185; --warn: #facc15;
+            --bg: #0f172a; --card: #1e293b; --text: #f1f5f9; --muted: #94a3b8;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+        body { background: var(--bg); color: var(--text); padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; }
+
+        /* TOP STATS */
+        .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 25px; }
+        .stat-card { background: var(--card); padding: 20px; border-radius: 20px; text-align: center; border: 1px solid rgba(255,255,255,0.05); }
+        .stat-card h4 { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; margin-bottom: 8px; }
+        .stat-card p { font-size: 1.6rem; font-weight: 800; }
+
+        /* FORMS */
+        .glass-card { background: var(--card); border-radius: 24px; padding: 25px; border: 1px solid rgba(255,255,255,0.08); margin-bottom: 25px; }
+        .form-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
+        
+        select, input, button { background: #0f172a; border: 1px solid #334155; color: white; padding: 12px; border-radius: 12px; outline: none; }
+        button { cursor: pointer; background: var(--primary); border: none; font-weight: 700; transition: 0.2s; }
+        button:hover { opacity: 0.8; }
+
+        .main-split { display: grid; grid-template-columns: 1fr 1.2fr; gap: 25px; margin-bottom: 25px; }
+        .tx-list { max-height: 300px; overflow-y: auto; }
+        .tx-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #334155; }
+        .cat-badge { font-size: 0.7rem; background: #334155; padding: 3px 8px; border-radius: 6px; margin-right: 8px; }
+
+        /* MGMT SECTION */
+        .mgmt-container { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; }
+        .item-list { margin-top: 15px; background: rgba(0,0,0,0.2); border-radius: 15px; padding: 10px; max-height: 200px; overflow-y: auto; }
+        .mgmt-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px">
+        <h1>Nexus<span style="color:var(--primary)">Finance</span></h1>
+        <div style="display:flex; gap:10px">
+            <input type="month" id="month-filter" onchange="updateUI()">
+            <select id="lang-toggle" onchange="initApp()">
+                <option value="de" selected>DE 🇩🇪</option>
+                <option value="en">EN 🇺🇸</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-card"><h4 id="lbl-balance">Balance</h4><p id="val-balance">0,00 €</p></div>
+        <div class="stat-card"><h4 id="lbl-inc">Income</h4><p id="val-inc" style="color:var(--income)">0,00 €</p></div>
+        <div class="stat-card"><h4 id="lbl-exp">Expenses</h4><p id="val-exp" style="color:var(--expense)">0,00 €</p></div>
+    </div>
+
+    <div class="glass-card">
+        <h3 id="lbl-add-title">Add Transaction</h3>
+        <form id="tx-form" class="form-grid" style="margin-top:15px">
+            <input type="text" id="desc" placeholder="Description" style="grid-column: span 3" required>
+            <input type="number" id="amt" step="any" placeholder="Amount" required>
+            <input type="date" id="date" required>
+            <select id="type-select" onchange="refreshCategoryDropdowns()">
+                <option value="expense" id="opt-exp-type" selected>Expense (-)</option>
+                <option value="income" id="opt-inc-type">Income (+)</option>
+            </select>
+            <select id="cat-select" style="grid-column: span 2"></select>
+            <button type="submit" id="btn-save">Save</button>
+        </form>
+    </div>
+
+    <div class="main-split">
+        <div class="glass-card">
+            <h3 id="lbl-analysis">Analysis</h3>
+            <div style="height:250px; margin-top:20px"><canvas id="mainChart"></canvas></div>
+        </div>
+        <div class="glass-card">
+            <h3 id="lbl-history">History</h3>
+            <div class="tx-list" id="tx-list"></div>
+        </div>
+    </div>
+
+    <div class="mgmt-container">
+        <div class="glass-card">
+            <h3 id="lbl-cat-mgmt">1. Create Custom Category</h3>
+            <div style="display:flex; gap:10px; margin-top:15px">
+                <input type="text" id="new-cat-input" placeholder="e.g. 🎮 Games" style="flex:1">
+                <select id="new-cat-type" style="width:100px">
+                    <option value="expense">Exp</option>
+                    <option value="income">Inc</option>
+                </select>
+                <button onclick="createNewCategory()">+</button>
+            </div>
+            <div class="item-list" id="cat-list-box"></div>
+        </div>
+
+        <div class="glass-card">
+            <h3 id="lbl-budget-mgmt">2. Set Category Budget</h3>
+            <div style="display:flex; gap:10px; margin-top:15px">
+                <select id="budget-cat-select" style="flex:1"></select>
+                <input type="number" id="budget-amt-input" placeholder="Limit €" style="width:80px">
+                <button onclick="setBudget()">Set</button>
+            </div>
+            <div class="item-list" id="budget-list-box"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const i18n = {
+        en: { balance: "Balance", inc: "In", exp: "Out", add_title: "Add Entry", save: "Save", history: "History", analysis: "Analysis", cat_mgmt: "1. Create Categories", budget_mgmt: "2. Set Budgets", limit_warn: "Over Budget!", opt_exp: "Expense (-)", opt_inc: "Income (+)" },
+        de: { balance: "Bilanz", inc: "Ein", exp: "Aus", add_title: "Neuer Eintrag", save: "Speichern", history: "Verlauf", analysis: "Analyse", cat_mgmt: "1. Kategorien erstellen", budget_mgmt: "2. Budgets festlegen", limit_warn: "Limit erreicht!", opt_exp: "Ausgabe (-)", opt_inc: "Einnahme (+)" }
+    };
+
+    // --- DEFAULT CATEGORIES ---
+    const defaultCats = [
+        {name: "🍔 Essen", type: 'expense'}, {name: "🏠 Miete", type: 'expense'},
+        {name: "🚗 Auto", type: 'expense'}, {name: "🛍️ Shopping", type: 'expense'},
+        {name: "📱 Handy", type: 'expense'}, {name: "🏥 Gesundheit", type: 'expense'},
+        {name: "🎬 Freizeit", type: 'expense'}, {name: "✨ Sonstiges", type: 'expense'},
+        {name: "💰 Gehalt", type: 'income'}, {name: "📈 Investment", type: 'income'}
+    ];
+
+    let transactions = JSON.parse(localStorage.getItem('nx_tx_v8')) || [];
+    let customCategories = JSON.parse(localStorage.getItem('nx_cat_v8')) || [];
+    let budgets = JSON.parse(localStorage.getItem('nx_bud_v8')) || {};
+
+    let myChart = null;
+
+    // --- Combined Category List ---
+    function getAllCategories() {
+        return [...defaultCats, ...customCategories];
+    }
+
+    function createNewCategory() {
+        const name = document.getElementById('new-cat-input').value.trim();
+        const type = document.getElementById('new-cat-type').value;
+        if(name) {
+            customCategories.push({name, type});
+            document.getElementById('new-cat-input').value = '';
+            localStorage.setItem('nx_cat_v8', JSON.stringify(customCategories));
+            initApp();
+        }
+    }
+
+    function setBudget() {
+        const cat = document.getElementById('budget-cat-select').value;
+        const amt = parseFloat(document.getElementById('budget-amt-input').value);
+        if(cat && !isNaN(amt)) {
+            budgets[cat] = amt;
+            document.getElementById('budget-amt-input').value = '';
+            localStorage.setItem('nx_bud_v8', JSON.stringify(budgets));
+            initApp();
+        }
+    }
+
+    function removeCustomCategory(index) {
+        const catName = customCategories[index].name;
+        delete budgets[catName];
+        customCategories.splice(index, 1);
+        localStorage.setItem('nx_cat_v8', JSON.stringify(customCategories));
+        initApp();
+    }
+
+    function removeBudget(catName) {
+        delete budgets[catName];
+        localStorage.setItem('nx_bud_v8', JSON.stringify(budgets));
+        initApp();
+    }
+
+    function refreshCategoryDropdowns() {
+        const all = getAllCategories();
+        const type = document.getElementById('type-select').value;
+        
+        // Refresh Transaction Dropdown
+        const filtered = all.filter(c => c.type === type);
+        document.getElementById('cat-select').innerHTML = filtered.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+
+        // Refresh Budget Dropdown (Shows ALL Expenses: Default + Custom)
+        const allExpenses = all.filter(c => c.type === 'expense');
+        document.getElementById('budget-cat-select').innerHTML = allExpenses.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+    }
+
+    function initApp() {
+        const lang = document.getElementById('lang-toggle').value;
+        const ui = i18n[lang];
+        
+        document.getElementById('lbl-balance').innerText = ui.balance;
+        document.getElementById('lbl-inc').innerText = ui.inc;
+        document.getElementById('lbl-exp').innerText = ui.exp;
+        document.getElementById('lbl-add-title').innerText = ui.add_title;
+        document.getElementById('btn-save').innerText = ui.save;
+        document.getElementById('lbl-history').innerText = ui.history;
+        document.getElementById('lbl-analysis').innerText = ui.analysis;
+        document.getElementById('lbl-cat-mgmt').innerText = ui.cat_mgmt;
+        document.getElementById('lbl-budget-mgmt').innerText = ui.budget_mgmt;
+        document.getElementById('opt-exp-type').innerText = ui.opt_exp;
+        document.getElementById('opt-inc-type').innerText = ui.opt_inc;
+
+        refreshCategoryDropdowns();
+
+        // Render Custom Category List
+        document.getElementById('cat-list-box').innerHTML = customCategories.map((c, i) => `
+            <div class="mgmt-row"><span>${c.name} (${c.type === 'expense' ? '−' : '+'})</span><button onclick="removeCustomCategory(${i})" style="background:none; color:var(--expense)">×</button></div>
+        `).join('') || '<small style="color:var(--muted)">No custom categories added.</small>';
+
+        // Render Active Budget List
+        document.getElementById('budget-list-box').innerHTML = Object.keys(budgets).map(key => `
+            <div class="mgmt-row"><span>${key}: <b>${budgets[key]}€</b></span><button onclick="removeBudget('${key}')" style="background:none; color:var(--expense)">×</button></div>
+        `).join('') || '<small style="color:var(--muted)">No budgets set.</small>';
+
+        updateUI();
+    }
+
+    function updateUI() {
+        const lang = document.getElementById('lang-toggle').value;
+        const month = document.getElementById('month-filter').value;
+        const list = document.getElementById('tx-list');
+        list.innerHTML = '';
+        let inc = 0, exp = 0;
+        const catTotals = {};
+        const fmt = new Intl.NumberFormat('de-DE', {style:'currency', currency:'EUR'});
+
+        const filtered = transactions.filter(t => t.date.startsWith(month));
+        filtered.forEach(t => { if(t.type === 'expense') catTotals[t.cat] = (catTotals[t.cat] || 0) + t.amt; });
+
+        filtered.sort((a,b) => new Date(b.date) - new Date(a.date)).forEach(t => {
+            const isInc = t.type === 'income';
+            isInc ? inc += t.amt : exp += t.amt;
+            const limit = budgets[t.cat] || 0;
+            const over = limit > 0 && catTotals[t.cat] > limit;
+
+            const div = document.createElement('div');
+            div.className = 'tx-row';
+            div.innerHTML = `
+                <div><span class="cat-badge">${t.cat}</span><br><strong>${t.desc}</strong></div>
+                <div style="text-align:right">
+                    <span style="color:${isInc ? 'var(--income)' : 'var(--expense)'}">${isInc?'+':'-'}${fmt.format(t.amt)}</span>
+                    ${over && !isInc ? `<br><small style="color:var(--warn)">⚠️ ${i18n[lang].limit_warn}</small>` : ''}
+                </div>`;
+            list.appendChild(div);
+        });
+
+        document.getElementById('val-balance').innerText = fmt.format(inc - exp);
+        document.getElementById('val-inc').innerText = fmt.format(inc);
+        document.getElementById('val-exp').innerText = fmt.format(exp);
+        updateChart(catTotals);
+        
+        localStorage.setItem('nx_tx_v8', JSON.stringify(transactions));
+    }
+
+    function updateChart(data) {
+        const ctx = document.getElementById('mainChart').getContext('2d');
+        if (myChart) myChart.destroy();
+        if (Object.keys(data).length === 0) return;
+        myChart = new Chart(ctx, {
+            type: 'doughnut',
+            data: { labels: Object.keys(data), datasets: [{ data: Object.values(data), backgroundColor: ['#818cf8', '#34d399', '#fb7185', '#facc15', '#a78bfa', '#2dd4bf'], borderWidth: 0 }] },
+            options: { cutout: '75%', plugins: { legend: { display: false } } }
+        });
+    }
+
+    document.getElementById('tx-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        transactions.push({ 
+            id: Date.now().toString(), 
+            desc: document.getElementById('desc').value, 
+            amt: Math.round(parseFloat(document.getElementById('amt').value) * 100) / 100, 
+            date: document.getElementById('date').value, 
+            cat: document.getElementById('cat-select').value, 
+            type: document.getElementById('type-select').value 
+        });
+        e.target.reset(); 
+        document.getElementById('date').valueAsDate = new Date();
+        refreshCategoryDropdowns(); 
+        updateUI();
+    });
+
+    const d = new Date();
+    document.getElementById('month-filter').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    document.getElementById('date').valueAsDate = d;
+    initApp();
+</script>
+</body>
+</html>
